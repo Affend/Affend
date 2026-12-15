@@ -34,25 +34,33 @@ ASH    = "#a88a8a"   # secondary text
 LEVELS = ["#1a0808", "#4a0000", "#7a0000", "#b30000", "#ff1a1a"]
 
 # ─────────────────────────── content ───────────────────────────
-FEATURED = [
-    # repo=None → card without live GitHub data
-    dict(repo="SolveFirst", title="SolveFirst", tag="AI · WEB",
-         desc="Turns long lecture PDFs/PPTs into step-by-step worked examples. Gemini + RAG + TiDB. STACK 2026 Top 10 finalist."),
-    dict(repo="LaptopPrice-PredictionLaptopPrice", title="LaptopPrice", tag="ML · WEB",
-         desc="Laptop price prediction with regression models, served through a Next.js website."),
-    dict(repo=None, title="SEA Lab Anti-Cheat", tag="WEB · INFRA",
-         desc="Anti-cheat system for 329 practicum students. PostgreSQL, MinIO (S3), emulator-based journal grading."),
-    dict(repo=None, title="Secure UART Link", tag="DIGITAL DESIGN",
-         desc="PRESENT-80 encryption + CRC-32 verification in hardware, targeting the SkyWater SKY130 PDK."),
-    dict(repo="Smart-Lock-ESP32", title="Smart Lock ESP32", tag="IOT",
-         desc="ESP32-based smart lock system."),
-    dict(repo="kasrw-website", title="Kas Digital RW 25", tag="CLOUD",
-         desc="Neighborhood finance app. FastAPI backend, 3-tier AWS deployment automated with Ansible + Nginx."),
-    dict(repo=None, title="Bomb Defuser", tag="EMBEDDED",
-         desc="STM32F411 game with LCD, keypad and buzzer, written at register level with CMSIS."),
-    dict(repo=None, title="Light-Tracking Solar Panel", tag="CONTROL",
-         desc="PID-controlled solar tracker that follows the brightest light source."),
-]
+# Project cards are synced with your public repositories: the most recently pushed
+# repos (forks and EXCLUDE_REPOS skipped) become clickable cards in README.md.
+# OVERRIDES only polish how a repo is shown; any new repo appears automatically.
+MAX_PROJECTS = 8
+EXCLUDE_REPOS = {"Affend", "Documents"}
+OVERRIDES = {
+    "gym-assistant": dict(title="Gym Assistant", tag="AI · WEB",
+        desc="Gym app with a local AI Buddy (qwen2.5:7b via Ollama) and a leveling system. All AI runs on-device, zero API cost."),
+    "SolveFirst": dict(title="SolveFirst", tag="AI · WEB",
+        desc="Turns lecture slides into problem-first worked examples, every step linked to its slide. STACK 2026 Top 10 finalist."),
+    "LaptopPrice-PredictionLaptopPrice": dict(title="LaptopPrice", tag="ML · WEB",
+        desc="Laptop price prediction with machine-learning regression, served through a Next.js website."),
+    "Conventional-Vending-Machine-System-for-Blind-Box": dict(title="Blind Box Vending Machine", tag="DIGITAL DESIGN",
+        desc="FSM-based vending machine for blind boxes, written in SystemVerilog."),
+    "Smart-Lock-ESP32": dict(title="Smart Lock ESP32", tag="IOT", desc="ESP32-based smart lock system."),
+    "sea11-coding-practice": dict(title="SEA11 Coding Practice", tag="WEB · LAB",
+        desc="Coding practice site for SEA Lab Gen 11, built with Next.js."),
+    "SG-GameDev-2026": dict(title="SG GameDev 2026", tag="GAME DEV",
+        desc="Game Development Study Group 2026 at SEA Lab."),
+    "SEA-Chan-Adventure": dict(title="SEA-Chan Adventure", tag="GAME DEV",
+        desc="Futuristic survivor-like showcase game for SEA Gen 11: survive robot waves, level up, beat the bosses."),
+    "Showcase-GameDev-SEA11": dict(title="GameDev Showcase SEA11", tag="GAME DEV", desc="Game Dev showcase for SEA Lab Gen 11."),
+    "BookBound-Showcase": dict(title="BookBound", tag="GAME DEV", desc="BookBound game showcase."),
+    "kasrw-website": dict(title="Kas Digital RW 25", tag="CLOUD",
+        desc="Neighborhood finance app. FastAPI backend, 3-tier AWS deployment automated with Ansible + Nginx."),
+    "Affend.github.io": dict(title="Portfolio", tag="WEB", desc="Personal portfolio site."),
+}
 
 SKILLS = [
     ("TONGUES", [("c","C"),("cplusplus","C++"),("python","Python"),("javascript","JavaScript"),
@@ -286,8 +294,9 @@ MAIN_Q = """query($login:String!){user(login:$login){createdAt
  followers{totalCount}
  pullRequests{totalCount} issues{totalCount}
  repositoriesContributedTo(contributionTypes:[COMMIT,PULL_REQUEST,ISSUE,REPOSITORY]){totalCount}
- repositories(ownerAffiliations:OWNER,isFork:false,privacy:PUBLIC,first:100){totalCount nodes{
-   name description stargazerCount pushedAt primaryLanguage{name}
+ repositories(ownerAffiliations:OWNER,isFork:false,privacy:PUBLIC,first:100,orderBy:{field:PUSHED_AT,direction:DESC}){totalCount nodes{
+   name description homepageUrl url stargazerCount pushedAt primaryLanguage{name}
+   readme:object(expression:"HEAD:README.md"){... on Blob{text}}
    languages(first:10,orderBy:{field:SIZE,direction:DESC}){edges{size node{name}}}}}
  contributionsCollection{totalCommitContributions restrictedContributionsCount
    totalPullRequestContributions totalIssueContributions
@@ -295,6 +304,38 @@ MAIN_Q = """query($login:String!){user(login:$login){createdAt
 
 YEAR_Q = """query($login:String!,$from:DateTime!,$to:DateTime!){user(login:$login){
  contributionsCollection(from:$from,to:$to){contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}"""
+
+def readme_blurb(text, n=150):
+    """First prose paragraph of a README, stripped of markdown, for repos without a description."""
+    import re
+    if not text: return ""
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    for para in re.split(r"\n\s*\n", text):
+        p = para.strip()
+        if not p or p.startswith(("#", "!", "<", "|", "-", "*", ">", "[!")) or "create-next-app" in p:
+            continue
+        p = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", p)
+        p = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", p)
+        p = re.sub(r"[*_`<>]", "", p)
+        p = " ".join(p.split())
+        if len(p) > 20:
+            return p if len(p) <= n else p[:n].rsplit(" ", 1)[0] + "..."
+    return ""
+
+def pick_projects(repos):
+    out = []
+    for r in repos:
+        if r["name"] in EXCLUDE_REPOS: continue
+        o = OVERRIDES.get(r["name"], {})
+        desc = o.get("desc") or r.get("description") or readme_blurb((r.get("readme") or {}).get("text")) \
+               or "A new ritual in progress."
+        lang = (r.get("primaryLanguage") or {}).get("name")
+        out.append(dict(repo=r["name"], url=r.get("url") or f"https://github.com/{USER}/{r['name']}",
+                        title=o.get("title") or r["name"].replace("-", " "),
+                        tag=o.get("tag") or (lang.upper() if lang else "REPO"),
+                        desc=desc, info=r))
+        if len(out) >= MAX_PROJECTS: break
+    return out
 
 def load_live():
     u = gql(MAIN_Q, {"login": USER})["user"]
@@ -305,15 +346,15 @@ def load_live():
             langs[e["node"]["name"]] = langs.get(e["node"]["name"], 0) + e["size"]
     cc = u["contributionsCollection"]
     weeks = [[(d["date"], d["contributionCount"]) for d in w["contributionDays"]] for w in cc["contributionCalendar"]["weeks"]]
-    # full history for streaks
     days = {}
     start = int(u["createdAt"][:4]); now = dt.datetime.now(dt.timezone.utc)
     for y in range(start, now.year + 1):
-        frm = f"{y}-01-01T00:00:00Z"; to = f"{y}-12-31T23:59:59Z"
-        data = gql(YEAR_Q, {"login": USER, "from": frm, "to": to})
+        data = gql(YEAR_Q, {"login": USER, "from": f"{y}-01-01T00:00:00Z", "to": f"{y}-12-31T23:59:59Z"})
         for w in data["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]:
             for d in w["contributionDays"]:
                 days[d["date"]] = d["contributionCount"]
+    for w in weeks:              # the last-year calendar is the freshest source
+        for d, c in w: days[d] = c
     return dict(
         stars=sum(r["stargazerCount"] for r in repos),
         commits=cc["totalCommitContributions"] + cc["restrictedContributionsCount"],
@@ -321,37 +362,45 @@ def load_live():
         contributed=u["repositoriesContributedTo"]["totalCount"],
         repos=u["repositories"]["totalCount"], followers=u["followers"]["totalCount"],
         year_total=cc["contributionCalendar"]["totalContributions"],
-        weeks=weeks, days=days, langs=langs,
-        repo_info={r["name"]: r for r in repos},
+        weeks=weeks, days=days, langs=langs, projects=pick_projects(repos),
+        updated=now.strftime("%d %b %Y %H:%M UTC"),
     )
 
 def load_sample():
     rng = random.Random(42)
-    today = dt.date(2026, 12, 15)
+    today = dt.date(2026, 12, 16)
     start = today - dt.timedelta(days=today.weekday() + 1 + 52*7)
     days = {}
     d = dt.date(2024, 8, 1)
     while d <= today:
-        busy = 0.55 if d.month in (5, 6, 10, 11, 12) else 0.3
-        days[d.isoformat()] = rng.choice([1, 2, 3, 4, 6, 9, 14]) if rng.random() < busy else 0
+        busy = 0.55 if d.month in (5, 6, 10, 11, 12) else 0.25
+        days[d.isoformat()] = rng.choice([1, 1, 2, 3, 4, 6, 9]) if rng.random() < busy else 0
         d += dt.timedelta(days=1)
-    for k in range(9):
-        days[(today - dt.timedelta(days=k)).isoformat()] = rng.randint(2, 10)
+    for k in range(8):
+        days[(today - dt.timedelta(days=k)).isoformat()] = rng.randint(1, 8)
     weeks, d = [], start
     while d <= today:
         weeks.append([(x.isoformat(), days.get(x.isoformat(), 0))
                       for x in (d + dt.timedelta(days=i) for i in range(7)) if x <= today]); d += dt.timedelta(days=7)
-    info = {f["repo"]: dict(name=f["repo"], stargazerCount=rng.randint(0, 6), pushedAt="2026-12-13T11:06:17Z",
-                            primaryLanguage={"name": rng.choice(["TypeScript", "Python", "C++"])}, description=f["desc"])
-            for f in FEATURED if f["repo"]}
-    return dict(stars=14, commits=612, prs=38, issues=11, contributed=9, repos=17, followers=21,
+    names = ["gym-assistant", "SolveFirst", "LaptopPrice-PredictionLaptopPrice",
+             "Conventional-Vending-Machine-System-for-Blind-Box", "Smart-Lock-ESP32", "sea11-coding-practice",
+             "SG-GameDev-2026", "SEA-Chan-Adventure"]
+    langs_ = ["TypeScript", "TypeScript", "Jupyter Notebook", "SystemVerilog", "C++", "TypeScript", None, "C#"]
+    homes = {"gym-assistant": "https://gym-assistant-coral.vercel.app",
+             "LaptopPrice-PredictionLaptopPrice": "https://laptopprice-predictionlaptopprice.vercel.app"}
+    repos = [dict(name=n, description=None, homepageUrl=homes.get(n), url=f"https://github.com/{USER}/{n}",
+                  stargazerCount=0, pushedAt=f"2026-12-{15-i:02d}T00:00:00Z",
+                  primaryLanguage={"name": l} if l else None) for i, (n, l) in enumerate(zip(names, langs_))]
+    return dict(stars=0, commits=118, prs=0, issues=0, contributed=1, repos=18, followers=4,
                 year_total=sum(c for w in weeks for _, c in w), weeks=weeks, days=days,
-                langs={"TypeScript": 410000, "Python": 260000, "C++": 150000, "C": 90000,
-                       "JavaScript": 120000, "HTML": 60000, "CSS": 40000, "PHP": 20000},
-                repo_info=info)
+                langs={"TypeScript": 410000, "C#": 340000, "Python": 330000, "Jupyter Notebook": 200000,
+                       "ShaderLab": 80000, "C++": 60000},
+                projects=pick_projects(repos), updated="sample data")
 
 def streaks(days):
     ds = sorted(days.items())
+    limit = dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=1)
+    ds = [(k, c) for k, c in ds if dt.date.fromisoformat(k) <= limit]
     today = max(dt.date.fromisoformat(k) for k, _ in ds)
     total = sum(c for _, c in ds)
     longest = cur = 0; lstart = lend = cstart = None; run_start = None
@@ -516,7 +565,7 @@ def skills():
 def stats_card(D):
     W, H = 490, 230
     b = [frame(W, H, "ARCANE METRICS", pulse_delay=2)]
-    rows = [("Total stars earned", D["stars"]), (f"Commits ({dt.date.today().year if not OFFLINE else 2026})", D["commits"]),
+    rows = [("Total stars earned", D["stars"]), ("Commits (last year)", D["commits"]),
             ("Pull requests", D["prs"]), ("Issues opened", D["issues"]),
             ("Repos contributed to", D["contributed"]), ("Public repositories", D["repos"])]
     for i, (k, v) in enumerate(rows):
@@ -631,31 +680,30 @@ def heatmap(D):
             f'<stop offset=".5" stop-color="{GLOW}" stop-opacity=".35"/><stop offset="1" stop-color="{GLOW}" stop-opacity="0"/></linearGradient>')
     return svg(W, H, "".join(b), css=css, defs=defs, label="Contribution calendar of Affend")
 
-def project_card(p, info, i):
+def project_card(p, i):
     W, H = 490, 168
+    info = p["info"]
     b = [frame(W, H, None, hexgrid=True, pulse_delay=i*1.9)]
     b.append(mini_sigil(36, 40, 10))
-    b.append(f'<text x="56" y="46" class="cz" font-weight="700" font-size="18" letter-spacing="1.5" fill="{BONE}">{esc(p["title"])}</text>')
+    title = p["title"] if len(p["title"]) <= 24 else p["title"][:23] + "…"
+    b.append(f'<text x="56" y="46" class="cz" font-weight="700" font-size="18" letter-spacing="1.5" fill="{BONE}">{esc(title)}</text>')
     tw = 18 + len(p["tag"])*6.9
     b.append(f'<rect x="{W-28-tw:.1f}" y="27" width="{tw:.1f}" height="22" rx="11" fill="{DUSK}" stroke="{BLOOD}"/>'
              f'<text x="{W-28-tw/2:.1f}" y="42" text-anchor="middle" class="jb" font-weight="700" font-size="10.5" letter-spacing="1" fill="{EMBER}">{esc(p["tag"])}</text>')
     b.append(f'<line x1="26" y1="62" x2="{W-26}" y2="62" stroke="{CRIMSON}" stroke-opacity=".55"/>')
     for li, line in enumerate(wrap(p["desc"], 60)[:3]):
-        b.append(f'<text x="28" y="{86 + li*19}" class="jb rise" font-size="12" fill="{ASH}" '
-                 f'style="animation-delay:{0.2 + li*0.1:.1f}s">{esc(line)}</text>')
+        b.append(f'<text x="28" y="{86 + li*19}" class="jb" font-size="12" fill="{ASH}">{esc(line)}</text>')
     fy = H - 22
-    if info:
-        lang = (info.get("primaryLanguage") or {}).get("name") or "-"
-        pushed = info.get("pushedAt", "")[:10]
-        b.append(f'<circle cx="34" cy="{fy-4}" r="5" fill="{GLOW}" class="breathe"/>'
-                 f'<text x="46" y="{fy}" class="jb" font-size="11.5" fill="{BONE}">{esc(lang)}</text>'
-                 f'<path d="M180 {fy-10} l3 6.2 6.8 1 -4.9 4.8 1.2 6.8 -6.1 -3.2 -6.1 3.2 1.2 -6.8 -4.9 -4.8 6.8 -1z" '
-                 f'fill="none" stroke="{EMBER}" stroke-width="1.2" transform="translate(0 -2) scale(1)"/>'
-                 f'<text x="196" y="{fy}" class="jb" font-size="11.5" fill="{BONE}">{info.get("stargazerCount", 0)}</text>'
-                 f'<text x="{W-28}" y="{fy}" text-anchor="end" class="jb" font-size="11" fill="{ASH}">updated {esc(pushed)}</text>')
-    else:
-        b.append(f'<rect x="28" y="{fy-14}" width="8" height="8" fill="none" stroke="{GLOW}" transform="rotate(45 32 {fy-10})"/>'
-                 f'<text x="46" y="{fy-5}" class="jb" font-size="11" letter-spacing="1.5" fill="{ASH}">SEALED RITUAL · NO PUBLIC REPO</text>')
+    lang = (info.get("primaryLanguage") or {}).get("name") or "-"
+    home = (info.get("homepageUrl") or "").replace("https://", "").replace("http://", "").rstrip("/")
+    right = f"live: {home}" if home else f"updated {info.get('pushedAt', '')[:10]}"
+    if len(right) > 38: right = right[:37] + "…"
+    b.append(f'<circle cx="34" cy="{fy-4}" r="5" fill="{GLOW}" class="breathe"/>'
+             f'<text x="46" y="{fy}" class="jb" font-size="11.5" fill="{BONE}">{esc(lang)}</text>'
+             f'<path d="M180 {fy-12} l3 6.2 6.8 1 -4.9 4.8 1.2 6.8 -6.1 -3.2 -6.1 3.2 1.2 -6.8 -4.9 -4.8 6.8 -1z" '
+             f'fill="none" stroke="{EMBER}" stroke-width="1.2"/>'
+             f'<text x="196" y="{fy}" class="jb" font-size="11.5" fill="{BONE}">{info.get("stargazerCount", 0)}</text>'
+             f'<text x="{W-28}" y="{fy}" text-anchor="end" class="jb" font-size="11" fill="{EMBER if home else ASH}">{esc(right)}</text>')
     return svg(W, H, "".join(b), label=f"Project: {p['title']}")
 
 def button(label, slug):
@@ -683,47 +731,179 @@ def footer():
             f'<stop offset="1" stop-color="{VOID}" stop-opacity="0"/></radialGradient>')
     return svg(W, H, "".join(b), fonts=("jbm-400",), defs=defs, label="Footer seal")
 
-def snake_panel(raw_path):
-    """Frame Platane/snk's serpent in the same panel chrome as everything else."""
-    import re
-    W, H = 1000, 250
-    b = [frame(W, H, "THE SERPENT DEVOURS MY COMMITS", pulse_delay=13)]
-    raw = Path(raw_path).read_text(encoding="utf-8") if raw_path and Path(raw_path).exists() else ""
-    m = re.search(r"<svg\b([^>]*)>(.*)</svg>", raw, re.S)
-    if m:
-        vb = re.search(r'viewBox="([^"]+)"', m.group(1))
-        vb = vb.group(1) if vb else "0 0 880 192"
-        b.append(f'<svg x="40" y="62" width="{W-80}" height="{H-84}" viewBox="{vb}" '
-                 f'preserveAspectRatio="xMidYMid meet">{m.group(2)}</svg>')
-    else:
-        b.append(f'<text x="{W/2}" y="150" text-anchor="middle" class="jb" font-size="13" fill="{ASH}">'
-                 f'the serpent awakens after the first workflow run</text>')
-    return svg(W, H, "".join(b), label="Snake animation eating Affend's contribution graph")
+def summoning(D):
+    """The technomancer raises the commit legion: one iron construct per week of the last year,
+    as tall as that week's contributions, rising as the spell wave sweeps across the ledger."""
+    W, H, T = 1000, 340, 14.0
+    G = 266                                   # ground line
+    weeks = D["weeks"][-53:]
+    totals = [sum(c for _, c in w) for w in weeks]
+    mx = max(totals + [1])
+    x0, x1 = 150, 978
+    step = (x1 - x0) / len(weeks)
+    wave_a, wave_b = 1.4, 7.4                 # spell sweep start/end (s)
+    pct = lambda t: f"{t / T * 100:.2f}%"
+    css, b = [], [frame(W, H, "THE SUMMONING · COMMIT LEGION", pulse_delay=13)]
+
+    # ground glow + ledger strip (the daily calendar the legion rises from)
+    b.append(f'<rect x="20" y="{G-40}" width="{W-40}" height="60" fill="url(#groundglow)"/>')
+    for wi, w in enumerate(weeks):
+        cx = x0 + wi*step
+        for date, c in w:
+            dow = dt.date.fromisoformat(date).isoweekday() % 7
+            L = 0 if c == 0 else 1 if c/mx*7 < 1 else 2 if c/mx*7 < 2 else 3 if c/mx*7 < 3.5 else 4
+            b.append(f'<rect x="{cx-5:.1f}" y="{G+6+dow*4.6:.1f}" width="10.5" height="3.6" rx="1" fill="{LEVELS[L]}"/>')
+    b.append(f'<line x1="24" y1="{G}" x2="{W-24}" y2="{G}" stroke="{BLOOD}" stroke-width="1.6"/>'
+             f'<line x1="24" y1="{G}" x2="{W-24}" y2="{G}" stroke="{GLOW}" stroke-width="3" opacity=".35" filter="url(#soft)"/>')
+
+    # legion
+    b.append(f'<g clip-path="url(#aboveground)">')
+    for wi, tot in enumerate(totals):
+        if tot == 0:
+            continue
+        q = tot / mx
+        L = 1 if q < .25 else 2 if q < .5 else 3 if q < .75 else 4
+        h = 34 + L*21
+        cx = x0 + wi*step
+        ti = wave_a + (wave_b - wave_a) * wi / max(1, len(weeks) - 1)
+        name = f"rise{wi}"
+        css.append(f"@keyframes {name}{{0%,{pct(ti)}{{transform:translateY({h+6}px)}}"
+                   f"{pct(ti+0.9)}{{transform:translateY(0)}}{pct(11.6)}{{transform:translateY(0)}}"
+                   f"{pct(12.9)},100%{{transform:translateY({h+6}px)}}}}"
+                   f"@keyframes eye{wi}{{0%,{pct(ti+0.7)}{{opacity:0}}{pct(ti+1.0)}{{opacity:1}}"
+                   f"{pct(11.4)}{{opacity:1}}{pct(12.2)},100%{{opacity:0}}}}")
+        b.append(f'<g style="animation:{name} {T}s cubic-bezier(.22,1,.36,1) infinite">{construct(cx, G, h, L, wi)}</g>')
+    b.append('</g>')
+
+    # caster
+    b.append(caster(78, G))
+    # spell beam + wave front
+    bx, by = 96, G - 152
+    b.append(f'<rect x="{bx}" y="{by-1.5}" width="{x1+10-bx}" height="3" fill="url(#beam)" class="beam"/>'
+             f'<rect x="{bx}" y="{by-5}" width="{x1+10-bx}" height="10" fill="url(#beam)" class="beam" opacity=".35" filter="url(#soft)"/>')
+    b.append(f'<g class="wave"><rect x="{x0-16}" y="{by}" width="32" height="{G-by+4}" fill="url(#front)"/>'
+             f'<ellipse cx="{x0}" cy="{G}" rx="20" ry="5" fill="none" stroke="{GLOW}" stroke-width="1.5"/>'
+             f'<circle cx="{x0}" cy="{by}" r="4" fill="{GLOW}" filter="url(#glow)"/></g>')
+    s0 = (x0 - bx) / (x1 + 10 - bx)
+    css.append(f".beam{{transform-box:fill-box;transform-origin:left center;animation:beam {T}s linear infinite}}"
+               f"@keyframes beam{{0%,{pct(wave_a-0.3)}{{transform:scaleX({s0:.3f});opacity:0}}"
+               f"{pct(wave_a)}{{transform:scaleX({s0:.3f});opacity:1}}{pct(wave_b)}{{transform:scaleX(1);opacity:1}}"
+               f"{pct(wave_b+0.8)},100%{{transform:scaleX(1);opacity:0}}}}"
+               f".wave{{opacity:0;animation:wave {T}s linear infinite}}"
+               f"@keyframes wave{{0%,{pct(wave_a-0.3)}{{transform:translateX(0);opacity:0}}"
+               f"{pct(wave_a)}{{transform:translateX(0);opacity:1}}{pct(wave_b)}{{transform:translateX({x1-x0:.0f}px);opacity:1}}"
+               f"{pct(wave_b+0.6)},100%{{transform:translateX({x1-x0:.0f}px);opacity:0}}}}"
+               f".cast{{animation:cast {T}s ease-in-out infinite}}"
+               f"@keyframes cast{{0%{{opacity:.35}}{pct(wave_a)}{{opacity:1}}{pct(wave_b+0.5)}{{opacity:1}}{pct(12.5)},100%{{opacity:.35}}}}")
+    b.append(embers(random.Random(17), 18, 140, W - 30, G - 4, rise=(40, 110)))
+    b.append(f'<text x="{W-30}" y="{H-14}" text-anchor="end" class="jb" font-size="10.5" fill="{ASH}">'
+             f'one construct per week · height = contributions · {fmt(D["year_total"])} in the last year</text>')
+    defs = (f'<clipPath id="aboveground"><rect x="0" y="0" width="{W}" height="{G}"/></clipPath>'
+            f'<linearGradient id="groundglow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{CRIMSON}" stop-opacity="0"/>'
+            f'<stop offset=".66" stop-color="{CRIMSON}" stop-opacity=".35"/><stop offset="1" stop-color="{CRIMSON}" stop-opacity="0"/></linearGradient>'
+            f'<linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="{GLOW}"/>'
+            f'<stop offset=".9" stop-color="{EMBER}"/><stop offset="1" stop-color="#ffd6d6"/></linearGradient>'
+            f'<linearGradient id="front" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="{GLOW}" stop-opacity="0"/>'
+            f'<stop offset=".5" stop-color="{GLOW}" stop-opacity=".45"/><stop offset="1" stop-color="{GLOW}" stop-opacity="0"/></linearGradient>'
+            f'<linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3a1616"/>'
+            f'<stop offset=".45" stop-color="#1c0808"/><stop offset="1" stop-color="#0a0202"/></linearGradient>')
+    return svg(W, H, "".join(b), fonts=("cinzel-700", "jbm-400"), css="".join(css), defs=defs,
+               label="A technomancer summons a legion of constructs, one per week of contributions")
+
+def construct(cx, G, h, L, wi):
+    """An original iron sentinel-construct, taller for busier weeks."""
+    leg = h*0.26; top = G - h; sh = G - leg - (h - leg)*0.72   # shoulder line
+    w2, wa = 7.6 + L*0.6, 4.8                                   # half widths: shoulders, waist
+    p = []
+    p.append(f'<rect x="{cx-3.6:.1f}" y="{G-leg:.1f}" width="2.6" height="{leg:.1f}" fill="url(#metal)"/>'
+             f'<rect x="{cx+1:.1f}" y="{G-leg:.1f}" width="2.6" height="{leg:.1f}" fill="url(#metal)"/>')
+    p.append(f'<path d="M{cx-wa:.1f} {G-leg:.1f} L{cx-w2:.1f} {sh:.1f} L{cx+w2:.1f} {sh:.1f} L{cx+wa:.1f} {G-leg:.1f} Z" '
+             f'fill="url(#metal)" stroke="{CRIMSON}" stroke-width=".7"/>')
+    p.append(f'<path d="M{cx-w2-2.5:.1f} {sh+3:.1f} L{cx-w2:.1f} {sh-2:.1f} L{cx-w2+3:.1f} {sh:.1f} Z M{cx+w2+2.5:.1f} {sh+3:.1f} '
+             f'L{cx+w2:.1f} {sh-2:.1f} L{cx+w2-3:.1f} {sh:.1f} Z" fill="#2b1010" stroke="{BLOOD}" stroke-width=".6"/>')
+    p.append(f'<line x1="{cx:.1f}" y1="{sh+3:.1f}" x2="{cx:.1f}" y2="{G-leg-2:.1f}" stroke="{BLOOD}" stroke-width=".6" opacity=".8"/>')
+    hh = 7 + L*0.6
+    p.append(f'<rect x="{cx-3.8:.1f}" y="{top:.1f}" width="7.6" height="{hh:.1f}" rx="1.5" fill="#241010" stroke="{CRIMSON}" stroke-width=".6"/>')
+    if L == 4:
+        p.append(f'<path d="M{cx-2:.1f} {top:.1f} L{cx:.1f} {top-6:.1f} L{cx+2:.1f} {top:.1f} Z" fill="{BLOOD}"/>')
+    p.append(f'<rect x="{cx-2.8:.1f}" y="{top+hh*0.45:.1f}" width="5.6" height="1.6" fill="{GLOW}" '
+             f'style="animation:eye{wi} 14s linear infinite"/>')
+    p.append(f'<circle cx="{cx:.1f}" cy="{sh+6:.1f}" r="1.3" fill="{EMBER}" style="animation:eye{wi} 14s linear infinite"/>')
+    return "".join(p)
+
+def caster(cx, G):
+    """Original hooded technomancer: armoured pauldrons, robe, arms raised to the seal."""
+    t = G - 122
+    p = [f'<g>']
+    p.append(f'<path d="M{cx-26} {G} L{cx-14} {t+60} L{cx-12} {t+36} Q{cx} {t+26} {cx+12} {t+36} L{cx+14} {t+60} L{cx+26} {G} '
+             f'L{cx+18} {G-6} L{cx+10} {G} L{cx+2} {G-7} L{cx-6} {G} L{cx-14} {G-6} Z" fill="url(#metal)" stroke="{CRIMSON}" stroke-width="1"/>')
+    p.append(f'<path d="M{cx-12} {t+60} L{cx} {t+52} L{cx+12} {t+60} L{cx+8} {t+96} L{cx-8} {t+96} Z" fill="#160606" stroke="{BLOOD}" stroke-width=".8"/>')
+    for s in (-1, 1):
+        p.append(f'<path d="M{cx+s*10} {t+36} L{cx+s*24} {t+40} L{cx+s*22} {t+50} L{cx+s*11} {t+46} Z" fill="#2b1010" stroke="{BLOOD}" stroke-width="1"/>')
+        p.append(f'<path d="M{cx+s*20} {t+42} L{cx+s*25} {t+10} L{cx+s*16} {t-16}" fill="none" stroke="#2b1010" stroke-width="5" stroke-linecap="round"/>'
+                 f'<path d="M{cx+s*20} {t+42} L{cx+s*25} {t+10} L{cx+s*16} {t-16}" fill="none" stroke="{CRIMSON}" stroke-width="1" stroke-linecap="round"/>')
+        p.append(f'<circle cx="{cx+s*16}" cy="{t-16}" r="2.8" fill="{GLOW}" filter="url(#glow)" class="cast"/>')
+    p.append(f'<path d="M{cx-11} {t+38} Q{cx-13} {t+12} {cx} {t+8} Q{cx+13} {t+12} {cx+11} {t+38} Q{cx} {t+32} {cx-11} {t+38} Z" '
+             f'fill="#1a0707" stroke="{BLOOD}" stroke-width="1"/>')
+    p.append(f'<path d="M{cx-6} {t+30} Q{cx} {t+16} {cx+6} {t+30} Z" fill="{VOID}"/>')
+    p.append(f'<rect x="{cx-4.5}" y="{t+24}" width="3" height="1.6" fill="{GLOW}" class="cast"/>'
+             f'<rect x="{cx+1.5}" y="{t+24}" width="3" height="1.6" fill="{GLOW}" class="cast"/>')
+    p.append('</g>')
+    p.append(f'<g class="cast">{sigil(cx, t - 30, 22, seed=29)}</g>')
+    return "".join(p)
+
+def readme(D):
+    cards = "\n".join(f'<a href="{p["url"]}"><img src="assets/forged/project-{p["repo"].lower()}.svg" width="49.5%" alt="{esc(p["title"])}"/></a>'
+                      for p in D["projects"])
+    return f"""<!-- Generated by scripts/forge.py ({D['updated']}). Edit the script, not this file. -->
+
+<a href="https://github.com/{USER}"><img src="assets/forged/header.svg" width="100%" alt="Affend — Technomancer"/></a>
+
+<img src="assets/forged/about.svg" width="100%" alt="About Affend"/>
+
+<img src="assets/forged/skills.svg" width="100%" alt="Skills"/>
+
+{cards}
+
+<img src="assets/forged/stats.svg" width="49.5%" alt="GitHub stats"/>
+<img src="assets/forged/langs.svg" width="49.5%" alt="Top languages"/>
+
+<img src="assets/forged/streak.svg" width="100%" alt="Contribution streak"/>
+
+<img src="assets/forged/heatmap.svg" width="100%" alt="Contribution calendar"/>
+
+<img src="assets/forged/summoning.svg" width="100%" alt="A technomancer summons a legion of constructs from the contribution ledger"/>
+
+<p align="center">
+  <a href="https://affend.github.io"><img src="assets/forged/btn-portfolio.svg" width="32.5%" alt="Portfolio"/></a>
+  <a href="https://github.com/{USER}?tab=repositories"><img src="assets/forged/btn-github.svg" width="32.5%" alt="GitHub"/></a>
+  <a href="https://github.com/sealabtelu"><img src="assets/forged/btn-sealab.svg" width="32.5%" alt="SEA Lab"/></a>
+</p>
+
+<img src="assets/forged/footer.svg" width="100%" alt="Seal"/>
+"""
 
 # ─────────────────────────── main ───────────────────────────
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    if "--wrap-snake" in sys.argv:
-        raw = sys.argv[sys.argv.index("--wrap-snake") + 1]
-        (OUT / "snake.svg").write_text(snake_panel(raw), encoding="utf-8")
-        print("serpent framed"); return
     D = load_sample() if OFFLINE else load_live()
+    for old in list(OUT.glob("project-*.svg")) + list(OUT.glob("snake*.svg")):
+        old.unlink()
     files = {
         "header.svg": header(), "about.svg": about(), "skills.svg": skills(),
         "stats.svg": stats_card(D), "langs.svg": langs_card(D),
-        "streak.svg": streak_card(D), "heatmap.svg": heatmap(D), "footer.svg": footer(),
+        "streak.svg": streak_card(D), "heatmap.svg": heatmap(D), "summoning.svg": summoning(D),
+        "footer.svg": footer(),
         "btn-portfolio.svg": button("PORTFOLIO", "@cloud"),
         "btn-github.svg": button("GITHUB", "git"),
         "btn-sealab.svg": button("SEA LAB", "@chip"),
     }
-    if not (OUT / "snake.svg").exists():
-        files["snake.svg"] = snake_panel(None)
-    for i, p in enumerate(FEATURED):
-        slug = p["title"].lower().replace(" ", "-").replace("/", "")
-        files[f"project-{slug}.svg"] = project_card(p, D["repo_info"].get(p["repo"]) if p["repo"] else None, i)
+    for i, p in enumerate(D["projects"]):
+        files[f"project-{p['repo'].lower()}.svg"] = project_card(p, i)
     for name, content in files.items():
         (OUT / name).write_text(content, encoding="utf-8")
-    print(f"forged {len(files)} sigils into {OUT.relative_to(ROOT)}")
+    (ROOT / "README.md").write_text(readme(D), encoding="utf-8")
+    print(f"forged {len(files)} sigils + README.md ({len(D['projects'])} projects)")
 
 if __name__ == "__main__":
     main()
